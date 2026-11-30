@@ -1,15 +1,5 @@
 NEXT:
-- Include difficulty in step selection
-- OshamaScramble seed 123
 - Constant bitrate
-
-TEXT TODO:
-- Explain DDCL issues 
-- Talk about personal opinions on results in essay
-- Include images of generated charts in essay
-- Talk about end-of-hold in essay (link to it in discussion)
-- Talk about aligned generation, stuff and stuff in essay
-- Solve minor TODOs
 
 WEBSITE TODO:
 - ffmpeg before processing stuff in website
