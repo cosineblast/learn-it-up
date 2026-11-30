@@ -80,17 +80,17 @@ def _(stepfiles):
         if '2' not in stepcode and '1' not in stepcode:
             assert '3' in stepcode
             return 'RELEASE'
-        
+
         stepcode = stepcode.replace('3', '0')
-    
+
         if '1' not in stepcode:
             return 'HOLD'
-        
+
         if stepcode in {'10000', '01000', '00100', '00010', '00001'}:
             return 'STEP'
-    
+
         return 'JUMP'
-        
+
     _all_step_kinds = [_classify_step(step.stepcode) for stepfile in stepfiles for chart in stepfile.charts for step in chart.steps]
     _step_kinds = [kind for kind in _all_step_kinds if kind != 'RELEASE']
 
@@ -105,7 +105,6 @@ def _(stepfiles):
     print('Normal step :', _normal_total / _total * 100, '%') 
     print('Jump Stepcount:', _jump_total / _total * 100, '%') 
     print('Hold Stepcount:',  _hold_total / _total * 100, '%') 
-
     return
 
 
@@ -291,6 +290,7 @@ def _(charts_with_displaybpm, displaybpms, np):
 
 @app.cell
 def _(np, ratios):
+    print('BPM ratio statistics')
     print('mean:', np.mean(ratios))
     print('median:', np.median(ratios))
     print('stddev:', np.std(ratios))
@@ -308,6 +308,27 @@ def _(np, plt, ratios):
     plt.hlines(np.arange(25.0, 175.0, 25.0), xmin=0.0, xmax=16, linestyles='dotted')
     plt.ylabel('Occurence Count')
     plt.show()
+    return
+
+
+@app.cell
+def _(stepfiles):
+
+    _wtf_bpm = 900
+
+    def _has_absurd_bpm(chart):
+        return any(bpm >= _wtf_bpm for _, bpm in chart.bpms)
+
+    _bad_chart_stepfiles = [stepfile._replace(charts=[chart for chart in stepfile.charts if _has_absurd_bpm(chart)]) for stepfile in stepfiles]
+
+    _bad_stepfiles = [stepfile for stepfile in _bad_chart_stepfiles if len(stepfile.charts) > 0]
+
+    _total_bad_chart_count =  sum(len(stepfile.charts) for stepfile in _bad_stepfiles)
+
+    print('There are', _total_bad_chart_count, 'charts with bpms above', _wtf_bpm)
+
+
+
     return
 
 
