@@ -1,15 +1,13 @@
 <script lang="ts">
 
   import {FFmpeg} from '@ffmpeg/ffmpeg';
-  import {toBlobURL,fetchFile} from '@ffmpeg/util';
-  // import type {LogEvent} from '@ffmpeg/ffmpeg/dist/esm/types';
+  import {toBlobURL} from '@ffmpeg/util';
   
-  let error: string | null = $state(null)
+  let errorStatus: string | null = $state(null)
 
   let files: FileList | null = $state(null);
   let seedInput = $state('42');
   let difficultyInput = $state('16');
-  let accessKeyInput = $state('');
 
   const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
 
@@ -20,6 +18,46 @@
   const ffmpeg = new FFmpeg();
 
   let audioElement: HTMLAudioElement | null = $state(null);
+
+  interface RawInput {
+    files: FileList | null,
+    seed: string,
+    difficulty: string,
+  }
+
+  interface Input {
+    file: File,
+    seed: number,
+    difficulty: string
+  }
+
+  type Result<A, B> = { status: 'ok', value: A } | { status: 'error', message: B };
+  function ok<A>(x: A): { status: 'ok', value: A } { return { status: 'ok', value: x }};
+  function err<B>(x: B): { status: 'error', message: B } { return { status: 'error', message: x }};
+
+  function validate({files, seed, difficulty}: RawInput): Result<Input, string> {
+    if (!VALID_DIFFICULTIES.includes(difficulty)) {
+      return err('INVALID DIFFICULTY');
+    }
+
+    if (!/\d{1,4}/.test(seedInput)) {
+      return err('INVALID SEED');
+    }
+
+    if (files == null || files.length == 0) {
+      return err('MISSING FILE');
+    }
+
+    if (files.length != 1) {
+      return err('TOO MANY FILES');
+    }
+
+    return ok({
+      file: files[0],
+      seed: Number.parseInt(seed),
+      difficulty: difficulty
+    });
+  }
 
   async function loadFFmpeg() {
     if (ffmpeg.loaded) {
@@ -36,46 +74,41 @@
       workerURL: await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript'),
     });
   }
+
+  async function convertAudioInput(bytes: Uint8Array): Promise<Uint8Array> {
+    await ffmpeg.writeFile('raw_input', bytes);
+
+    await ffmpeg.exec(['-i', 'raw_input', '-b', '128k', 'output.mp3'])
+
+    const data = await ffmpeg.readFile('output.mp3');   
+
+    console.assert(data instanceof Uint8Array, 'ffmpeg.wasm did not return Uint8Array');
+
+    return data as Uint8Array;
+  }
   
   async function onSubmit() {
-    error = null;
+    errorStatus = null;
 
-    if (!VALID_DIFFICULTIES.includes(difficultyInput)) {
-      error = 'INVALID DIFFICULTY'
+    let result = validate({ files, difficulty: difficultyInput, seed: seedInput });
+
+    if (result.status == 'error') {
+      errorStatus = result.message;
       return;
     }
 
-    if (!/\d{1,4}/.test(seedInput)) {
-      error = 'INVALID SEED'
-      return;
-    }
-
-    if (files == null || files.length == 0) {
-      error ='MISSING FILE';
-      return;
-    }
-
-    if (files.length != 1) {
-      error ='TOO MANY FILES';
-      return;
-    }
+    const input = result.value;
+    const file = input.file;
 
     status = 'Loading ffmpeg...';
     await loadFFmpeg();
     status = 'ffmpeg loaded!';
 
-    const file = files[0];
-
     status = 'Reading input file...';
     const bytes = await file.bytes();
 
-    await ffmpeg.writeFile('raw_input', bytes)
-
-    status = 'Running ffmpeg';
-    await ffmpeg.exec(['-i', 'raw_input', '-b', '128k', 'input.mp3'])
-
-    status = 'Reading output';
-    const data = await ffmpeg.readFile('input.mp3');
+    status = 'Running ffmpeg...';
+    const data = await convertAudioInput(bytes);
 
     if (audioElement) {
       const buffer = (data as Uint8Array).buffer;
@@ -87,11 +120,9 @@
       console.log(audioElement.src);
       audioElement.src = src;
 
-
       console.log(buffer.byteLength);
       status = 'Done';
     }
-
   }
 </script>
 
@@ -116,8 +147,8 @@ This is the early access UI page for the Learn it Up chart generation project. S
 <form onsubmit={async (event) => {event.preventDefault(); await onSubmit();}}>
   <h2> Generate Chart </h2>
 
-  {#if error != null}
-    <p> <strong class="error-text">ERROR:</strong> <strong>{error}</strong> </p>
+  {#if errorStatus != null}
+    <p> <strong class="error-text">ERROR:</strong> <strong>{errorStatus}</strong> </p>
   {/if}
 
   {#if status != ''}
@@ -161,11 +192,6 @@ This is the early access UI page for the Learn it Up chart generation project. S
   <div>
     <label for="seed">Seed:</label>
     <input type="number" id="seed" name="seed" min="1" max="9999" bind:value={seedInput} />
-  </div>
-
-  <div>
-    <label for="key">Access Key:</label>
-    <input type="text" id="key" name="key" bind:value={accessKeyInput}/>
   </div>
 
   <button>Generate</button>
