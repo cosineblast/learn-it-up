@@ -1,4 +1,9 @@
 <script lang="ts">
+
+  import {FFmpeg} from '@ffmpeg/ffmpeg';
+  import {toBlobURL,fetchFile} from '@ffmpeg/util';
+  // import type {LogEvent} from '@ffmpeg/ffmpeg/dist/esm/types';
+  
   let error: string | null = $state(null)
 
   let files: FileList | null = $state(null);
@@ -7,8 +12,32 @@
   let accessKeyInput = $state('');
 
   const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
+
+  let status = $state('');
+
+	const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/esm';
+
+  const ffmpeg = new FFmpeg();
+
+  let audioElement: HTMLAudioElement | null = $state(null);
+
+  async function loadFFmpeg() {
+    if (ffmpeg.loaded) {
+      return;
+    }
+
+    ffmpeg.on('log', ({message: msg}) => {
+      console.log(msg);
+    });
+
+    await ffmpeg.load({
+      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+      workerURL: await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript'),
+    });
+  }
   
-  function onSubmit() {
+  async function onSubmit() {
     error = null;
 
     if (!VALID_DIFFICULTIES.includes(difficultyInput)) {
@@ -21,15 +50,48 @@
       return;
     }
 
-    if (accessKeyInput.trim() == '') {
-      error = 'MISSING ACCESS KEY'
-      return;
-    }
-
-    if (files == null) {
+    if (files == null || files.length == 0) {
       error ='MISSING FILE';
       return;
     }
+
+    if (files.length != 1) {
+      error ='TOO MANY FILES';
+      return;
+    }
+
+    status = 'Loading ffmpeg...';
+    await loadFFmpeg();
+    status = 'ffmpeg loaded!';
+
+    const file = files[0];
+
+    status = 'Reading input file...';
+    const bytes = await file.bytes();
+
+    await ffmpeg.writeFile('raw_input', bytes)
+
+    status = 'Running ffmpeg';
+    await ffmpeg.exec(['-i', 'raw_input', '-b', '128k', 'input.mp3'])
+
+    status = 'Reading output';
+    const data = await ffmpeg.readFile('input.mp3');
+
+    if (audioElement) {
+      const buffer = (data as Uint8Array).buffer;
+
+      const src = URL.createObjectURL(
+        new Blob([buffer as BlobPart], {type:'audio/mp3'})
+      )
+
+      console.log(audioElement.src);
+      audioElement.src = src;
+
+
+      console.log(buffer.byteLength);
+      status = 'Done';
+    }
+
   }
 </script>
 
@@ -51,11 +113,15 @@ This is the early access UI page for the Learn it Up chart generation project. S
   <li>Step placement is per-frame, not per-beat</li> -->
 </ul>
 
-<form onsubmit={event => {event.preventDefault(); onSubmit()}}>
+<form onsubmit={async (event) => {event.preventDefault(); await onSubmit();}}>
   <h2> Generate Chart </h2>
 
   {#if error != null}
     <p> <strong class="error-text">ERROR:</strong> <strong>{error}</strong> </p>
+  {/if}
+
+  {#if status != ''}
+    <p> <strong>{status}</strong> </p>
   {/if}
 
   <label for="file">Music file:</label>
@@ -103,4 +169,7 @@ This is the early access UI page for the Learn it Up chart generation project. S
   </div>
 
   <button>Generate</button>
+
+  <audio controls bind:this={audioElement}> </audio>
+
 </form>
