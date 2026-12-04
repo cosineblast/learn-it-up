@@ -85,7 +85,7 @@ main {
     max-width: 50vw;
   }
 
-  form {
+  form, .form {
     display: block;
     flex-direction: column;
     margin-top: 3rem;
@@ -94,13 +94,20 @@ main {
       display: block;
       margin-top: 1rem;
     }
+
+    input[type="text"], input[type="number"] {
+      border: 1px solid var(--light-gray);
+    }
   }
 
   .error-text {
     color: var(--error)
   }
 
-
+  button {
+    border: 1px solid var(--light-gray);
+    padding: 0.5rem !important;
+  }
 }
 
 footer {
@@ -109,11 +116,4 @@ footer {
   text-align: center;
   padding: 1rem;
 }
-
-
-button {
-  border: 1px solid var(--light-gray);
-  padding: 0.5rem !important;
-}
-
 
