@@ -7,14 +7,16 @@
   let seedInput = $state('42');
   let difficultyInput = $state('16');
 
-  const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
+  let generating = $state(false);
 
   let status = $state('');
+  let audioElement: HTMLAudioElement | null = $state(null);
 
   const ffmpeg = new FFmpegWrapper();
   const featureLoader = new AudioFeatureLoader();
   
-  let audioElement: HTMLAudioElement | null = $state(null);
+
+  const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
 
   interface RawInput {
     files: FileList | null,
@@ -66,13 +68,14 @@
       return;
     }
 
+    generating = true;
+
     const input = result.value;
     const file = input.file;
 
     status = 'Reading input file...';
     const fileBytes = await file.bytes();
 
-    /*
     status = 'Loading ffmpeg...';
     await ffmpeg.load();
     status = 'ffmpeg loaded!';
@@ -90,15 +93,18 @@
 
       console.log(data.buffer.byteLength);
       status = 'Done';
-    }*/
+    }
 
     status = 'Loading features...';
     
-    await featureLoader.run(fileBytes, info => {
+    const features = await featureLoader.run(data, info => {
       status = `[${info.channel+1}/3] (${info.current+1}/${info.total})`
     });
 
     status = 'ok!';
+
+    generating = false;
+
   }
 </script>
 
@@ -170,7 +176,7 @@ This is the early access UI page for the Learn it Up chart generation project. S
     <input type="number" id="seed" name="seed" min="1" max="9999" bind:value={seedInput} />
   </div>
 
-  <button>Generate</button>
+  <button disabled={generating}>Generate</button>
 
   <audio controls bind:this={audioElement}> </audio>
 

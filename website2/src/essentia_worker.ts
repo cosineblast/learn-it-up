@@ -105,5 +105,15 @@ async function run(data: unknown) {
     featureChannels.push(features);
   }
 
+  if (settings.logScale) {
+    for (let c = 0; c < featureChannels.length; c++) {
+      for (let i = 0; i < featureChannels[c].length; i++) {
+        for (let j = 0; j < featureChannels[c][i].length; j++) {
+          featureChannels[c][i][j] = Math.log(featureChannels[c][i][j] + 1e-16)
+        }
+      }
+    }
+  }
+
   post({ type: 'OK', features: featureChannels });
 }

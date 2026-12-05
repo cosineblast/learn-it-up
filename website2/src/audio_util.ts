@@ -65,7 +65,7 @@ export class AudioFeatureLoader {
   }
 
   // TODO: rxjs
-  async run(bytes: Uint8Array<ArrayBuffer>, onUpdate?: (status: UpdateStatus) => void) {
+  async run(bytes: Uint8Array<ArrayBuffer>, onUpdate?: (status: UpdateStatus) => void): Promise<Float32Array[][]> {
     const audioContext = new OfflineAudioContext({
       numberOfChannels: 2,
       length: 44100 * 180,
@@ -86,15 +86,14 @@ export class AudioFeatureLoader {
 
     this.worker.postMessage({ left: audioBuffer.getChannelData(0), right: audioBuffer.getChannelData(1) });
 
-    await new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
        this.eventHandler = data => {
         if (data.type == 'OK') {
-          resolve(undefined);
+          resolve(data.features);
         } else if (data.type == 'STATUS') {
           if (onUpdate) {
             onUpdate({channel: data.channel, current: data.current, total: data.total});
           }
-          resolve(undefined);
         } else {
           console.error('Worked did not return OK, got', data);
           reject(new Error('Worker did not return OK'));
