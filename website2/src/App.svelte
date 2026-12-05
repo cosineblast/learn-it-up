@@ -1,7 +1,5 @@
 <script lang="ts">
-
-  import {FFmpeg} from '@ffmpeg/ffmpeg';
-  import {toBlobURL} from '@ffmpeg/util';
+  import { AudioFeatureLoader, FFmpegWrapper }  from './audio_util';
   
   let errorStatus: string | null = $state(null)
 
@@ -13,10 +11,9 @@
 
   let status = $state('');
 
-	const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/esm';
-
-  const ffmpeg = new FFmpeg();
-
+  const ffmpeg = new FFmpegWrapper();
+  const featureLoader = new AudioFeatureLoader();
+  
   let audioElement: HTMLAudioElement | null = $state(null);
 
   interface RawInput {
@@ -58,34 +55,6 @@
       difficulty: difficulty
     });
   }
-
-  async function loadFFmpeg() {
-    if (ffmpeg.loaded) {
-      return;
-    }
-
-    ffmpeg.on('log', ({message: msg}) => {
-      console.log(msg);
-    });
-
-    await ffmpeg.load({
-      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
-      workerURL: await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript'),
-    });
-  }
-
-  async function convertAudioInput(bytes: Uint8Array): Promise<Uint8Array> {
-    await ffmpeg.writeFile('raw_input', bytes);
-
-    await ffmpeg.exec(['-i', 'raw_input', '-b', '128k', 'output.mp3'])
-
-    const data = await ffmpeg.readFile('output.mp3');   
-
-    console.assert(data instanceof Uint8Array, 'ffmpeg.wasm did not return Uint8Array');
-
-    return data as Uint8Array;
-  }
   
   async function onSubmit() {
     errorStatus = null;
@@ -100,29 +69,32 @@
     const input = result.value;
     const file = input.file;
 
+    status = 'Reading input file...';
+    const fileBytes = await file.bytes();
+
+    /*
     status = 'Loading ffmpeg...';
-    await loadFFmpeg();
+    await ffmpeg.load();
     status = 'ffmpeg loaded!';
 
-    status = 'Reading input file...';
-    const bytes = await file.bytes();
-
     status = 'Running ffmpeg...';
-    const data = await convertAudioInput(bytes);
+    const data = await ffmpeg.convertAudioInput(fileBytes);
 
     if (audioElement) {
-      const buffer = (data as Uint8Array).buffer;
-
       const src = URL.createObjectURL(
-        new Blob([buffer as BlobPart], {type:'audio/mp3'})
+        new Blob([data.buffer], {type:'audio/mp3'})
       )
 
       console.log(audioElement.src);
       audioElement.src = src;
 
-      console.log(buffer.byteLength);
+      console.log(data.buffer.byteLength);
       status = 'Done';
-    }
+    }*/
+
+    await featureLoader.run(fileBytes);
+
+    status = 'ok!';
   }
 </script>
 
@@ -158,7 +130,7 @@ This is the early access UI page for the Learn it Up chart generation project. S
   <label for="file">Music file:</label>
   <input type="file" id="file" name="file" accept=".mp3" bind:files />
 
-  <div> <small> Max size: 16MB </small> </div>
+  <div> <small> Max size: 16MB, Max duration: 3 minutes </small> </div>
 
   <div>
     <label for="difficulty">Chart difficulty</label>

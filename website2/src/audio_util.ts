@@ -1,0 +1,97 @@
+
+import {FFmpeg} from '@ffmpeg/ffmpeg';
+import {toBlobURL} from '@ffmpeg/util';
+
+export class FFmpegWrapper {
+
+  constructor(
+    private ffmpeg = new FFmpeg()
+  ){ }
+
+  async load() {
+    if (this.ffmpeg.loaded) {
+      return;
+    }
+
+    this.ffmpeg.on('log', ({message: msg}) => {
+      console.log(msg);
+    });
+
+    const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-mt@0.12.10/dist/esm';
+
+    await this.ffmpeg.load({
+      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+      workerURL: await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript'),
+    });
+  }
+  
+  async convertAudioInput(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+    await this.ffmpeg.writeFile('raw_input', bytes);
+
+    await this.ffmpeg.exec(['-i', 'raw_input', '-b', '128k', '-ar', '44100', 'output.mp3'])
+
+    const data = await this.ffmpeg.readFile('output.mp3');   
+
+    if (typeof data == 'string') {
+      console.error('ffmpeg.wasm did not return Uint8Array', data);
+      throw new Error('ffmpeg.wasm did not return Uint8array')
+    }
+
+    return new Uint8Array(data);
+  }
+}
+
+
+
+import EssentiaWorker from './essentia_worker?worker';
+
+export class AudioFeatureLoader {
+
+  private eventHandler: (data: unknown) => void = () => {};
+  
+  constructor(
+    private audioContext = new OfflineAudioContext({
+      numberOfChannels: 2,
+      length: 44100 * 180,
+      sampleRate: 44100
+    }),
+
+    private worker = new EssentiaWorker()
+  ) {
+    worker.onmessage = event => this.eventHandler(event.data);
+  }
+
+  async run(bytes: Uint8Array<ArrayBuffer>) {
+    const audioContext = new OfflineAudioContext({
+      numberOfChannels: 2,
+      length: 44100 * 180,
+      sampleRate: 44100
+    });
+
+    const audioBuffer = await audioContext.decodeAudioData(bytes.buffer);
+
+    console.log('SampleRate', audioBuffer.sampleRate)
+    console.log('Duration', audioBuffer.duration)
+    console.log('Length', audioBuffer.length)
+    console.log('Channel Count', audioBuffer.numberOfChannels)
+
+    // TODO: limit duration to 180s
+    console.assert(audioBuffer.numberOfChannels == 2);
+    console.assert(audioBuffer.duration <= 180);
+    console.assert(audioBuffer.sampleRate == 44100);
+
+    this.worker.postMessage({ left: audioBuffer.getChannelData(0), right: audioBuffer.getChannelData(1) });
+
+    await new Promise((resolve, reject) => {
+       this.eventHandler = data => {
+        if (data == 'OK') {
+          resolve(undefined);
+        } else {
+          console.error('Worked did not return OK, got', data);
+          reject(new Error('Worker did not return OK'));
+        }
+      };
+    });
+  }
+}
