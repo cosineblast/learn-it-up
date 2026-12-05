@@ -6,6 +6,10 @@ let essentia: any = null;
 // so we store messages in a queue until the imports are done resolving.
 let queue: unknown[] = [];
 
+function post(message: OutputMessage) {
+  postMessage(message);
+}
+
 // @ts-ignore
 import('essentia.js/dist/essentia.js-core.es.js').then(({default: Essentia}) => {
 // @ts-ignore
@@ -30,10 +34,14 @@ addEventListener('message', e => {
   }
 });
 
-interface InputMessage {
+export interface InputMessage {
   left: Float32Array,
   right: Float32Array
 }
+
+export type OutputMessage =
+{ type: 'OK', features: Float32Array[][] } |
+{ type: 'STATUS', channel: number, current: number, total: number };
 
 const settings = {
     sampleRate: 44100.0,
@@ -56,34 +64,46 @@ async function run(data: unknown) {
 
   const mixed = essentia.MonoMixer(vector(message.left), vector(message.right)).audio;
 
-  const windowSize = settings.windowSizes[0];
+  const featureChannels: Float32Array[][] = [];
 
-  const frames = essentia.FrameGenerator(array(mixed), windowSize, settings.frameHop);
-
-  for (let i = 0; i < frames.size(); i++) {
-    const frame = frames.get(i);
+  for (let channel = 0; channel < settings.windowSizes.length; channel++) {
+    const features = [];
     
-    let window = essentia.Windowing(
-      frame,
-      undefined, // normalized
-      windowSize, // size
-      'blackmanharris62' // type
-    ).frame;
+    const windowSize = settings.windowSizes[channel];
 
-    const spectrum = essentia.Spectrum(window, windowSize).spectrum;
+    const frames = essentia.FrameGenerator(array(mixed), windowSize, settings.frameHop);
 
-    const mel = essentia.MelBands(
-      spectrum,
-      settings.melHighestFrequency, // highFrequencyBound,
-      (windowSize / 2) + 1, // inputSize
-      false, // log
-      settings.melLowestFrequency, // lowFrequencyBound
-      undefined, // normalize
-      settings.melBands // numberBands
-    ).bands;
+    for (let i = 0; i < frames.size(); i++) {
+      const frame = frames.get(i);
+    
+      let window = essentia.Windowing(
+        frame,
+        undefined, // normalized
+        windowSize, // size
+        'blackmanharris62' // type
+      ).frame;
 
-    console.log(i, '/', frames.size());
+      const spectrum = essentia.Spectrum(window, windowSize).spectrum;
+
+      const mel = essentia.MelBands(
+        spectrum,
+        settings.melHighestFrequency, // highFrequencyBound,
+        (windowSize / 2) + 1, // inputSize
+        false, // log
+        settings.melLowestFrequency, // lowFrequencyBound
+        undefined, // normalize
+        settings.melBands // numberBands
+      ).bands;
+
+      features.push(array(mel));
+
+      if (i % 100 == 0) {
+        post({type: 'STATUS', channel, current: i, total: frames.size()});
+      }
+    }
+
+    featureChannels.push(features);
   }
 
-  postMessage('OK');
+  post({ type: 'OK', features: featureChannels });
 }

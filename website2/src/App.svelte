@@ -92,7 +92,11 @@
       status = 'Done';
     }*/
 
-    await featureLoader.run(fileBytes);
+    status = 'Loading features...';
+    
+    await featureLoader.run(fileBytes, info => {
+      status = `[${info.channel+1}/3] (${info.current+1}/${info.total})`
+    });
 
     status = 'ok!';
   }

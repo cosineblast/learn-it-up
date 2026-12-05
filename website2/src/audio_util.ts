@@ -1,6 +1,9 @@
 
 import {FFmpeg} from '@ffmpeg/ffmpeg';
 import {toBlobURL} from '@ffmpeg/util';
+import EssentiaWorker from './essentia_worker?worker';
+import type { OutputMessage } from './essentia_worker';
+import { handlers } from 'svelte/legacy';
 
 export class FFmpegWrapper {
 
@@ -44,11 +47,10 @@ export class FFmpegWrapper {
 
 
 
-import EssentiaWorker from './essentia_worker?worker';
 
 export class AudioFeatureLoader {
 
-  private eventHandler: (data: unknown) => void = () => {};
+  private eventHandler: (data: OutputMessage) => void = () => {};
   
   constructor(
     private audioContext = new OfflineAudioContext({
@@ -62,7 +64,8 @@ export class AudioFeatureLoader {
     worker.onmessage = event => this.eventHandler(event.data);
   }
 
-  async run(bytes: Uint8Array<ArrayBuffer>) {
+  // TODO: rxjs
+  async run(bytes: Uint8Array<ArrayBuffer>, onUpdate?: (status: UpdateStatus) => void) {
     const audioContext = new OfflineAudioContext({
       numberOfChannels: 2,
       length: 44100 * 180,
@@ -85,7 +88,12 @@ export class AudioFeatureLoader {
 
     await new Promise((resolve, reject) => {
        this.eventHandler = data => {
-        if (data == 'OK') {
+        if (data.type == 'OK') {
+          resolve(undefined);
+        } else if (data.type == 'STATUS') {
+          if (onUpdate) {
+            onUpdate({channel: data.channel, current: data.current, total: data.total});
+          }
           resolve(undefined);
         } else {
           console.error('Worked did not return OK, got', data);
@@ -95,3 +103,5 @@ export class AudioFeatureLoader {
     });
   }
 }
+
+export type UpdateStatus = { channel: number, current: number, total: number };
