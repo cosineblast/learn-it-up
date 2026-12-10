@@ -1,5 +1,6 @@
 
 import { type UpdateStatus } from './audio_util';
+import { computeFeatureSum } from './model';
 
 const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
 
@@ -91,16 +92,4 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   return {};
 }
 
-function computeFeatureSum(arrays: Float32Array[][]): number {
-  let result = 0;
 
-  for (let c = 0; c < arrays.length; c++) {
-    for (let i = 0; i < arrays[c].length; i++) {
-      for (let j = 0; j < arrays[c][i].length; j++) {
-        result += arrays[c][i][j];
-      }
-    }
-  }
-
-  return result;
-}
