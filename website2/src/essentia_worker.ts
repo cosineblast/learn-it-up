@@ -106,6 +106,7 @@ async function run(data: unknown) {
   }
 
   if (settings.logScale) {
+    // TODO: rename indices for clarity
     for (let c = 0; c < featureChannels.length; c++) {
       for (let i = 0; i < featureChannels[c].length; i++) {
         for (let j = 0; j < featureChannels[c][i].length; j++) {

@@ -26,6 +26,7 @@
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
+    "@jax-js/jax": "^0.1.30",
     "essentia.js": "^0.1.3"
   }
 }

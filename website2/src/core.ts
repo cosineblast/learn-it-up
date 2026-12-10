@@ -1,6 +1,6 @@
 
 import { type UpdateStatus } from './audio_util';
-import { computeFeatureSum } from './model';
+import * as model from './model';
 
 const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
 
@@ -83,7 +83,10 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   const features = await io.loadFeatures(data, info => {
     io.setStatus(`[${info.channel + 1}/3] (${info.current + 1}/${info.total})`);
   });
-  console.log('Feature sum:', computeFeatureSum(features));
+
+  const tensor = model.featuresToTensor(features);
+
+  console.log('Feature sum:', model.continousCheckSum(tensor));
 
   io.setStatus('ok!');
 
