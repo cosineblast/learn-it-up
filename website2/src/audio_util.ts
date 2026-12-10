@@ -3,7 +3,6 @@ import {FFmpeg} from '@ffmpeg/ffmpeg';
 import {toBlobURL} from '@ffmpeg/util';
 import EssentiaWorker from './essentia_worker?worker';
 import type { OutputMessage } from './essentia_worker';
-import { handlers } from 'svelte/legacy';
 
 export class FFmpegWrapper {
 
@@ -66,13 +65,7 @@ export class AudioFeatureLoader {
 
   // TODO: rxjs
   async run(bytes: Uint8Array<ArrayBuffer>, onUpdate?: (status: UpdateStatus) => void): Promise<Float32Array[][]> {
-    const audioContext = new OfflineAudioContext({
-      numberOfChannels: 2,
-      length: 44100 * 180,
-      sampleRate: 44100
-    });
-
-    const audioBuffer = await audioContext.decodeAudioData(bytes.buffer);
+    const audioBuffer = await this.audioContext.decodeAudioData(bytes.buffer);
 
     console.log('SampleRate', audioBuffer.sampleRate)
     console.log('Duration', audioBuffer.duration)
