@@ -81,10 +81,12 @@ class AudioFeatureLoader:
         if self.log_scale:
             feat_channels = np.log(feat_channels + 1e-16)
 
-        if self.use_tqdm:
-            print('Feature sum', np.sum(feat_channels))
+        print('feature sum', _utility_checksum(feat_channels))
 
         return feat_channels.astype(np.float32)
+
+def _utility_checksum(x):
+    return np.sum(x.flatten() * np.cos(np.arange(x.flatten().shape[0]))) / np.sqrt(x.flatten().shape[0])
 
 
 def _run_pipeline(pipeline, value):

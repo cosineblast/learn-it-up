@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.2"
+__generated_with = "0.26.1"
 app = marimo.App(width="medium")
 
 
@@ -9,7 +9,6 @@ def _(mo):
     mo.md("""
     # Training DDC onset models
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -17,7 +16,6 @@ def _(mo):
     mo.md("""
     ## Loading dataset
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -115,6 +113,22 @@ def _(device, models, selected_model_radio):
     model = _class(channel_is_last=True).float().to(device)
     model
     return (model,)
+
+
+@app.cell(hide_code=True)
+def _(device, model, torch, training_dataset):
+    # Testing with example inputs
+    _frames, _difficulties, _y, _mask = training_dataset[0]
+
+
+    example_input = (torch.tensor(_frames[None, :]).float().to(device), 
+                     torch.tensor(_difficulties[None, :]).float().to(device))
+
+    with torch.no_grad():
+        _ = model(*example_input)
+        print('X shape:', example_input[0].shape)
+        print('difficulty:', example_input[1].shape)
+    return (example_input,)
 
 
 @app.cell
@@ -246,7 +260,6 @@ def _(mo):
 def _(epoch_count_input, train_button, train_epochs):
     if train_button.value:
         metrics = train_epochs(epoch_count_input.value)
-    return
 
 
 @app.cell
@@ -341,12 +354,12 @@ def _(
         else:
             print('Evaluating on validation set')
             return validation_stepfiles, validation_features
-    
+
     def _evaluate_per_difficulty():
         stepfiles, features = _get_eval_stepfiles_features()
 
         results = []
-    
+
         for difficulty in range(1, 26):
             filtered_stepfiles = [stepfile._replace(charts = [chart for chart in stepfile.charts if chart.difficulty == difficulty]) 
                           for stepfile in stepfiles]
@@ -367,35 +380,81 @@ def _(
             _evaluate_per_difficulty()
         else:
             _evaluate_all()
-    return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     model_path_input = mo.ui.text(label='Model path')
+    overwrite_checkbox = mo.ui.checkbox(label='Overwrite file on save')
     save_button = mo.ui.run_button(label='Save model')
     load_button = mo.ui.run_button(label='Load model')
+    onnx_checkbox = mo.ui.checkbox(label='ONNX export/import')
 
     mo.center(
         mo.hstack([
             mo.vstack([
                 mo.md('**Model loading**'),
                 model_path_input,
+                overwrite_checkbox,
+                onnx_checkbox,
 
                 mo.hstack([load_button, save_button])
             ]),
-    
+
         ])
     )
-    return load_button, model_path_input, save_button
+    return (
+        load_button,
+        model_path_input,
+        onnx_checkbox,
+        overwrite_checkbox,
+        save_button,
+    )
 
 
 @app.cell(hide_code=True)
-def _(device, load_button, model, model_path_input, save_button, torch):
+def _(
+    device,
+    example_input,
+    load_button,
+    model,
+    model_path_input,
+    onnx_checkbox,
+    os,
+    overwrite_checkbox,
+    save_button,
+    torch,
+):
+    from torch.export import Dim
+
+    def _export_pth(path):
+        torch.save(model.state_dict(), path)
+
+    def _export_onnx(path):
+        onnx_program = torch.onnx.export(
+            model, example_input,
+            output_names=['log_scores'],
+            dynamic_shapes={'x': {1: Dim("sequence")}, 'difficulty': {}},
+            dynamo=True
+        )
+
+        print(onnx_program.model.graph.inputs)
+    
+        onnx_program.save(path)
+    
     if save_button.value:
         _path = model_path_input.value or 'onset_model.pth'
-        torch.save(model.state_dict(), _path)
-        print('Saved model to', _path)
+        if os.path.exists(_path) and not overwrite_checkbox.value:
+            print('Refusing to ovewrite', _path)
+        else:
+            model.eval()
+
+            if onnx_checkbox.value:
+                _export_onnx(_path)
+            else:
+                _export_pth(_path)
+        
+            print('Saved model to', _path)
 
     if load_button.value:
         _path = model_path_input.value or 'onset_model.pth'
@@ -403,15 +462,12 @@ def _(device, load_button, model, model_path_input, save_button, torch):
         model.load_state_dict(_state)
         print('Loaded model from', _path)
 
-    return
-
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md("""
     ## Testing DDC models with random data
     """)
-    return
 
 
 @app.cell
@@ -434,7 +490,6 @@ def _(F, device, models, np, torch):
 @app.cell
 def _(logistic_difficulty_data, logistic_sample_data, sample_logistic_model):
     sample_logistic_model(logistic_sample_data, logistic_difficulty_data)
-    return
 
 
 @app.cell
@@ -454,7 +509,6 @@ def _(F, device, models, np, torch):
 @app.cell
 def _(cnn_difficulty_data, cnn_sample_data, sample_cnn_model):
     sample_cnn_model(cnn_sample_data, cnn_difficulty_data)
-    return
 
 
 @app.cell
@@ -474,7 +528,6 @@ def _(F, models, np, torch):
 @app.cell
 def _(full_difficulty_data, full_model_data, sample_lstm_model):
     sample_lstm_model(full_model_data, full_difficulty_data)
-    return
 
 
 @app.cell(hide_code=True)
@@ -482,13 +535,13 @@ def _(mo):
     mo.md("""
     # Appendix
     """)
-    return
 
 
 @app.cell
 def _():
     import marimo as mo
     import torch
+    import torch.onnx
     import torch.nn as nn
     import torch.nn.functional as F
     import glob
@@ -500,6 +553,7 @@ def _():
     import models.ppc
     import json
     import evaluation
+    import os.path
     from collections import namedtuple, defaultdict
     from torch.utils.data import DataLoader
 
@@ -515,6 +569,7 @@ def _():
         namedtuple,
         nn,
         np,
+        os,
         pickle,
         torch,
     )
