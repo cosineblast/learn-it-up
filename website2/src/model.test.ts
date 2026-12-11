@@ -1,7 +1,7 @@
 
 import { expect, test } from 'vitest';
 import * as model from './model';
-import {numpy as np, random as nprandom} from '@jax-js/jax';
+import {numpy as np, random as nprandom, nn, DType} from '@jax-js/jax';
 
 test('featuresToTensor works with basic example', () => {
   const input = [
@@ -112,7 +112,115 @@ test('running onset model works with dummy function', async () => {
   await model.runOnsetModel(data, fn, 16, 0.5);
 });
 
+test('index to stepcode works with basic examples', () => {
+  expect(model.indexToStepcode(0)).toEqual('00000');
+  expect(model.indexToStepcode(1)).toEqual('10000');
+  expect(model.indexToStepcode(2)).toEqual('20000');
+  expect(model.indexToStepcode(3)).toEqual('30000');
+  expect(model.indexToStepcode(1023)).toEqual('33333');
+})
+
+test('stepcode index roundtrip works', () => {
+  for (let i = 0; i < 1024; i++) {
+    expect(model.stepcodeToIndex(model.indexToStepcode(i))).toEqual(i);
+  }
+})
+
+test('stepcode to bag works with basic examples', () => {
+  expect(model.stepcodeToBagTensor('00000').shape).toEqual([5, 4])
+  expect(model.stepcodeToBagTensor('00000').sum().item()).toEqual(5)
+  expect(model.stepcodeToBagTensor('00000').slice(0).sum().item()).toEqual(1)
+
+  expect(model.stepcodeToBagTensor('00000').slice([], 0).sum().item()).toEqual(5)
+  expect(model.stepcodeToBagTensor('00000').slice([], 1).sum().item()).toEqual(0)
+
+  expect(model.stepcodeToBagTensor('11111').slice([], 0).sum().item()).toEqual(0)
+  expect(model.stepcodeToBagTensor('11111').slice([], 1).sum().item()).toEqual(5)
+
+  expect(model.stepcodeToBagTensor('12121').slice([], 1).sum().item()).toEqual(3)
+  expect(model.stepcodeToBagTensor('12121').slice([], 2).sum().item()).toEqual(2)
+})
+
+
+test('step placement returns stepcodes', async () => {
+  const placements = [0.1, 0.5, 1.0, 1.5];
+
+  const key = nprandom.key(1234);
+
+  const program: model.SelectionModelFn = async (_x, _extra, initialState) => {
+    return {
+      logScores: nprandom.normal(key.ref, [1, 1, 1024]),
+      state: initialState
+    };
+  };
+  const output = await model.runSelectionModel(placements, program)
+
+  expect(output.every(isStepCode));
+});
+
+test('step placement calls passes next state as previous', async () => {
+  const placements = [0.1, 0.5, 1.0, 1.5];
+
+  const key = nprandom.key(1234);
+
+  let returned: [np.Array, np.Array] | null = null;
+
+  const program: model.SelectionModelFn = async (_x, _extra, initialState) => {
+    if (returned != null) {
+      expect([initialState[0].ref.data(), initialState[1].ref.data()]).toEqual([returned[0].data(), returned[1].data()])
+    }
+
+    returned = [nprandom.uniform(key.ref, initialState[0].shape),
+              nprandom.uniform(key.ref, initialState[1].shape)];
+
+    return {
+      logScores: nprandom.normal(key.ref, [1, 1024]),
+      state: returned
+    };
+  };
+
+  await model.runSelectionModel(placements, program)
+});
+
+test('step placement returns right indices', async () => {
+  const key = nprandom.key(1234);
+
+  const placements = [0.1, 0.5, 1.0, 1.5];
+  const labels = nprandom.uniform(key.ref, [placements.length], {minval: 0, maxval: 1023}).astype(DType.Int32)
+  const expected = nn.oneHot(labels.ref, 1024);
+
+  let i = 0;
+  
+  const program: model.SelectionModelFn = async (_x, _extra, initialState) => {
+
+    const result = expected.ref.slice(i);
+
+    expect(result.shape).toEqual([1024]);
+   
+    i += 1;
+    
+    return {
+      logScores: result.reshape([1, 1024]),
+      state: initialState
+    };
+  };
+
+  const output = await model.runSelectionModel(placements, program)
+
+  expect(i).toEqual(placements.length);
+  expect(output.length).toEqual(placements.length);
+
+  for (let i = 0; i < placements.length; i++) {
+    expect(output[i]).toEqual(model.indexToStepcode(labels.ref.slice(i).item()))
+  }
+});
+
 function distance(a: np.Array, b: np.Array): number {
   return np.linalg.norm(a.sub(b)).item();
 }
 
+function isStepCode(x: string): boolean {
+  if (x.length != 5) { return false; }
+  const digits = '0123456789'.split('');
+  return x.split('').every(x => digits.includes(x))
+}

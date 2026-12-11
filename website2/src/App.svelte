@@ -19,10 +19,15 @@
     const featureLoader = new AudioFeatureLoader();
 
     const result = await core.submit({
-      fetchModel: async () => {
+      fetchOnsetModel: async () => {
         const session = await ort.InferenceSession.create('/website_onset_model.onnx');
 
         return core.ortOnsetModelFn(session)
+      },
+      fetchSelectionModel: async () => {
+        const session = await ort.InferenceSession.create('/website_selection_model.onnx');
+
+        return core.ortSelectionModelFn(session);
       },
       fetchThresholds: async () =>  {
         const thresholds = await fetch('/thresholds.json').then(it => it.json()).then(it => new Map(Object.entries(it)));

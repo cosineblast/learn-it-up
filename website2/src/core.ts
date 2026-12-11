@@ -56,7 +56,8 @@ interface SubmitIO {
   prepareFFmpeg: () => Promise<void>,
   runFFmpeg: (input: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>>
   loadFeatures: (bytes: Uint8Array<ArrayBuffer>, onUpdate: (status: UpdateStatus) => void) => Promise<Float32Array[][]>
-  fetchModel: () => Promise<model.OnsetModelFn>,
+  fetchOnsetModel: () => Promise<model.OnsetModelFn>,
+  fetchSelectionModel: () => Promise<model.SelectionModelFn>,
   fetchThresholds: () => Promise<Map<string, number>>,
 }
 
@@ -69,9 +70,9 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
 
   io.setStatus('Fetching model...')
 
-  const program = await io.fetchModel();
-
+  const program = await io.fetchOnsetModel();
   const thresholds = await io.fetchThresholds();
+  const selectionProgram = await io.fetchSelectionModel();
 
   io.setGenerating(true);
 
@@ -105,12 +106,20 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   console.log('Input shape', tensor.ref.shape);
   console.log('Difficulty:', input.difficulty);
 
-  const output = await model.runOnsetModel(tensor,
+  const placements = await model.runOnsetModel(tensor,
     program,
     Number.parseInt(input.difficulty),
     thresholds.get(input.difficulty) ?? 0.225)
 
-  io.setStatus(`LETS GOUUUUU!!! Generated ${output.length} steps`);
+  io.setStatus(`LETS GOUUUUU!!! Generated ${placements.length} steps`);
+
+  console.log({placements});
+
+  const sequence = await model.runSelectionModel(placements, selectionProgram);
+
+  io.setStatus(`NICE! Generated step sequence`);
+
+  console.log({sequence});
 
   io.setGenerating(false);
 
@@ -119,22 +128,42 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
 
 export function ortOnsetModelFn(program: ort.InferenceSession): model.OnsetModelFn {
   return async (x, difficulty) => {
-    const xShape = x.ref.shape;
-    const difficultyShape = difficulty.ref.shape;
-    
-    const xData: Float32Array = await x.astype(DType.Float32).data();
-    const difficultyData: Float32Array = await difficulty.astype(DType.Float32).data();
 
-    console.assert(xData instanceof Float32Array)
-    console.assert(difficultyData instanceof Float32Array)
+    const output = await program.run({
+      x: await npToOrtTensor(x),
+      difficulty: await npToOrtTensor(difficulty)
+     });
 
-    const ortX = new ort.Tensor('float32', xData, xShape);
-    const ortDifficulty = new ort.Tensor('float32', difficultyData, difficultyShape);
-
-    const output = await program.run({ x: ortX, difficulty: ortDifficulty })
-
-    const logScoresOrt = output.log_scores
-
-    return np.array(logScoresOrt.data, {shape: [...logScoresOrt.dims]});
+    return ortToNp(output.log_scores);
   };
+}
+
+export function ortSelectionModelFn(program: ort.InferenceSession): model.SelectionModelFn {
+  return async (x, extra, [state0, state1]) => {
+    const output = await program.run({
+      x: await npToOrtTensor(x),
+      extra: await npToOrtTensor(extra),
+      initial_state_0: await npToOrtTensor(state0),
+      initial_state_1: await npToOrtTensor(state1),
+    })
+
+    return {
+      logScores: ortToNp(output.log_scores),
+      state: [ortToNp(output.state_0), ortToNp(output.state_1)]
+    };
+  };
+}
+
+async function npToOrtTensor(x: np.Array): Promise<ort.Tensor> {
+    const shape = x.ref.shape;
+    
+    const data: Float32Array = await x.astype(DType.Float32).data();
+
+    console.assert(data instanceof Float32Array)
+
+    return new ort.Tensor('float32', data, shape);
+}
+
+function ortToNp(x: ort.Tensor): np.Array {
+  return np.array(x.data, {shape: [...x.dims]});
 }
