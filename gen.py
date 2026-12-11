@@ -70,7 +70,7 @@ def generate_stepfile_cli(audio_path,
 
     with rich.progress.Progress() as progress:
         task = progress.add_task(eeee, start=False, total=None)
-        steps = run_selection_model(placements, selection_model, device)
+        steps = run_selection_model(placements, selection_model, device, eval_mode=seed == 0)
 
     build_stepfile(placements, steps, audio_path, None, result_path, difficulty_str)
 
@@ -237,7 +237,7 @@ BEST_THRESHOLDS = {
 }
     
 
-def run_selection_model(placements, selection_model, device):
+def run_selection_model(placements, selection_model, device, eval_mode = False):
     import torch.nn.functional as F
     import torch
     import numpy as np
@@ -263,7 +263,8 @@ def run_selection_model(placements, selection_model, device):
         delta = delta.reshape((1, 1, 3))
 
         with torch.no_grad():
-            #selection_model.eval()
+            if eval_mode:
+                selection_model.eval()
             
             x = torch.tensor(x).float().to(device)
             delta = torch.tensor(delta).float().to(device)
