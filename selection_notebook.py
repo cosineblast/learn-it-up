@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.23.9"
+__generated_with = "0.26.1"
 app = marimo.App(width="medium")
 
 
@@ -9,7 +9,6 @@ def _(mo):
     mo.md("""
     # Training Learn it Up DDC selection models
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -17,7 +16,6 @@ def _(mo):
     mo.md("""
     ## Loading dataset
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -127,10 +125,11 @@ def _(device, extra_feature_count, selection_model, torch, training_dataset):
 
     assert _extra.shape[1] == extra_feature_count
 
-    _ = selection_model(
-        torch.tensor(_x[None, :]).float().to(device), 
-        torch.tensor(_extra[None, :]).float().to(device))
-    return
+    example_input = (torch.tensor(_x[None, :]).float().to(device), torch.tensor(_extra[None, :]).float().to(device))
+
+    _a, example_state = selection_model(*example_input, return_state=True)
+    _c, _d = selection_model(*example_input, initial_state=example_state, return_state=True)
+    return example_input, example_state
 
 
 @app.cell
@@ -260,7 +259,6 @@ def _(mo):
 def _(epoch_count, should_train, train_epochs):
     if should_train.value:
         train_epochs(epoch_count.value)
-    return
 
 
 @app.cell
@@ -309,6 +307,8 @@ def _(
 def _(mo):
     save_button = mo.ui.run_button(label='Save model')
     load_button = mo.ui.run_button(label='Load model')
+    overwrite_checkbox = mo.ui.checkbox(label='Overwrite file on save')
+    onnx_checkbox = mo.ui.checkbox(label='ONNX export')
 
     model_path_input = mo.ui.text(label='Model path', value='selection_model.pth')
 
@@ -317,33 +317,76 @@ def _(mo):
             mo.md('**Save/Load model**'),
 
             model_path_input,
+            overwrite_checkbox,
+            onnx_checkbox,
 
             mo.hstack([save_button, load_button])
         ])
     )
-    return load_button, model_path_input, save_button
+    return (
+        load_button,
+        model_path_input,
+        onnx_checkbox,
+        overwrite_checkbox,
+        save_button,
+    )
 
 
 @app.cell(hide_code=True)
 def _(
     device,
+    example_input,
+    example_state,
     load_button,
     model_path_input,
+    onnx_checkbox,
+    os,
+    overwrite_checkbox,
     save_button,
     selection_model,
     torch,
 ):
+    from torch.export import Dim
+
+    def _save_pth(path):
+        torch.save(selection_model.state_dict(), path)
+
+    def _save_onnx(path):
+        selection_model.eval()
+        onnx_program = torch.onnx.export(
+            selection_model, 
+            example_input,
+            kwargs={'return_state':True, 'initial_state':example_state},
+            output_names=['log_scores', 'state_0', 'state_1'],
+            dynamic_shapes={'x': {1: Dim.AUTO}, 'extra': {1: Dim.AUTO}, 'return_state': None, 'initial_state': (None, None)},
+            dynamo=True
+        )
+        print(onnx_program.model.graph.inputs)
+        onnx_program.save(path)
+    
+    def _save_model():
+        path = model_path_input.value 
+        if not overwrite_checkbox.value and os.path.exists(path):
+            print('Refusing to overwrite file', path)
+            return
+
+        if onnx_checkbox.value:
+            _save_onnx(path)
+        else:
+            _save_pth(path)
+        print('Saved model to', path)
+
+    def _load_model():
+        path = model_path_input.value 
+        state = torch.load(path, weights_only=False, map_location=torch.device(device))
+        selection_model.load_state_dict(state)
+        print('Loaded from', path)
+    
     if save_button.value:
-        _path = model_path_input.value 
-        torch.save(selection_model.state_dict(), _path)
-        print('Saved model to', _path)
+        _save_model()
 
     if load_button.value:
-        _path = model_path_input.value 
-        _state = torch.load(_path, weights_only=False, map_location=torch.device(device))
-        selection_model.load_state_dict(_state)
-        print('Loaded from', _path)
-    return
+        _load_model()
 
 
 @app.cell(hide_code=True)
@@ -445,7 +488,6 @@ def _(evaluate_per_difficulty_checkbox, evaluation, evaluation_results, np):
             print('Precisions:', _precisions)
             print('Recalls:', _recalls)
             print('F1s:', _f1s)
-    return
 
 
 @app.cell(hide_code=True)
@@ -453,7 +495,6 @@ def _(mo):
     mo.md("""
     ## Testing DDC models with random data
     """)
-    return
 
 
 @app.cell
@@ -473,7 +514,6 @@ def _(device, extra_feature_count, np, torch):
 @app.cell
 def _(extra_data, selection_model, step_data):
     selection_model(step_data, extra_data)
-    return
 
 
 @app.cell(hide_code=True)
@@ -481,7 +521,6 @@ def _(mo):
     mo.md("""
     # Appendix
     """)
-    return
 
 
 @app.cell
@@ -499,6 +538,8 @@ def _():
     import models.ppc
     import json
     import evaluation
+    import os
+    import torch.onnx
     from collections import namedtuple
     from torch.utils.data import DataLoader
 
@@ -512,6 +553,7 @@ def _():
         namedtuple,
         nn,
         np,
+        os,
         pickle,
         torch,
     )
