@@ -63,6 +63,11 @@ class AudioFeatureLoader:
         loader = MonoLoader(filename=audio_path, sampleRate=self.sample_rate)
         samples = loader()
 
+        print('Audio shape:', samples.shape)
+        print('Audio sum:', np.sum(samples))
+        print('Audio mean:', np.mean(samples))
+        print('Audio std:', np.std(samples))
+
         feature_channels = []
 
         for window_size, pipeline in zip(self.window_sizes, self.pipelines):
@@ -71,6 +76,8 @@ class AudioFeatureLoader:
             frames = rich.progress.track(frames, description='[bold][red]OOOOOOO[/red][/bold]') if self.use_tqdm else frames
 
             feats = [_run_pipeline(pipeline, frame) for frame in frames]
+
+            print('window', window_size, len(feats))
             feature_channels.append(feats)
 
         # Transpose to move channels to axis 2 instead of axis 0

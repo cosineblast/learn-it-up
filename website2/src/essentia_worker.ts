@@ -59,22 +59,44 @@ async function run(data: unknown) {
 
   console.log('ESSENTIA worker running...');
 
-  const vector = (array: Float32Array) => essentia.arrayToVector(array);
-  const array = (vector: unknown) => essentia.vectorToArray(vector);
-
-  const mixed = essentia.MonoMixer(vector(message.left), vector(message.right)).audio;
+  const vector = (array: Float32Array): any => essentia.arrayToVector(array);
+  const array = (vector: unknown): Float32Array => essentia.vectorToArray(vector);
 
   const featureChannels: Float32Array[][] = [];
+
+  const leftVector = vector(message.left);
+  const rightVector = vector(message.right);
+  const monoVector = essentia.MonoMixer(leftVector, rightVector).audio;
+
+  rightVector.delete();
+  leftVector.delete();
+
+  const mono = array(monoVector);
+  monoVector.delete();
+
+  // Essentia.js FrameGenerator fucking skips silent frames for seemingly no reason.
+  // so we add 1 to the audio to make everything loud and then subtract 1 to make it normal again.
+  addOne(mono);
 
   for (let channel = 0; channel < settings.windowSizes.length; channel++) {
     const features = [];
     
     const windowSize = settings.windowSizes[channel];
 
-    const frames = essentia.FrameGenerator(array(mixed), windowSize, settings.frameHop);
+    const frames = essentia.FrameGenerator(mono, windowSize, settings.frameHop);
 
-    for (let i = 0; i < frames.size(); i++) {
-      const frame = frames.get(i);
+    const n = frames.size();
+
+    for (let i = 0; i < n; i++) {
+      const rawFrameVector = frames.get(i);
+      const rawFrameArray = array(rawFrameVector);
+      rawFrameVector.delete();
+
+      console.assert(rawFrameArray.length == windowSize);
+
+      subtractOne({ i, windowSize, frameHop: settings.frameHop, array: rawFrameArray, sampleCount: mono.length });
+
+      const frame = vector(rawFrameArray);
     
       let window = essentia.Windowing(
         frame,
@@ -97,10 +119,17 @@ async function run(data: unknown) {
 
       features.push(array(mel));
 
+      mel.delete();
+      spectrum.delete();
+      window.delete();
+      frame.delete();
+
       if (i % 100 == 0) {
-        post({type: 'STATUS', channel, current: i, total: frames.size()});
+        post({type: 'STATUS', channel, current: i, total: n});
       }
     }
+
+    frames.delete();
 
     featureChannels.push(features);
   }
@@ -118,3 +147,25 @@ async function run(data: unknown) {
 
   post({ type: 'OK', features: featureChannels });
 }
+
+function addOne(array: Float32Array) {
+  for (let i = 0; i < array.length; i++) {
+    array[i] = array[i] + 1;
+  }
+}
+
+// FrameCutter adds padding to first and last frame so we only subtract one from real samples
+function subtractOne(args: {i: number, windowSize: number, frameHop: number, array: Float32Array, sampleCount: number}) {
+  const {i, windowSize, frameHop, array, sampleCount} = args;
+  
+  const half = Math.floor(windowSize / 2);
+  const start = i * frameHop - half;   
+
+  for (let j = 0; j < windowSize; j++) {
+    const idx = start + j;
+
+    const fake = idx < 0 || idx >= sampleCount;
+    array[j] = fake ? 0 : array[j] - 1;
+  }
+}
+
