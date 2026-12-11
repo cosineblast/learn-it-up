@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AudioFeatureLoader, FFmpegWrapper }  from './audio_util';
+  import ort from 'onnxruntime-web';
   import * as core from './core';
   
   let errorStatusState: string | null = $state(null)
@@ -13,14 +14,27 @@
   let statusState = $state('');
 
   const ffmpeg = new FFmpegWrapper();
-  const featureLoader = new AudioFeatureLoader();
 
   async function onSubmit() {
+    const featureLoader = new AudioFeatureLoader();
+
     const result = await core.submit({
+      fetchModel: async () => {
+        const session = await ort.InferenceSession.create('/website_onset_model.onnx');
+
+        return core.ortOnsetModelFn(session)
+      },
+      fetchThresholds: async () =>  {
+        const thresholds = await fetch('/thresholds.json').then(it => it.json()).then(it => new Map(Object.entries(it)));
+        // TODO: zod
+        console.log({thresholds});
+        return thresholds as Map<string, number>;
+      }
+        ,
       setGenerating: (value) => generatingState = value,
       setStatus: (value) => statusState = value,
       prepareFFmpeg: () => ffmpeg.load(),
-      runFFmpeg: (bytes) => ffmpeg.convertAudioInput(bytes),
+      runFFmpeg: async (bytes) => bytes,//ffmpeg.convertAudioInput(bytes),
       loadFeatures: (bytes, onUpdate) => featureLoader.run(bytes, onUpdate)
     },
     {

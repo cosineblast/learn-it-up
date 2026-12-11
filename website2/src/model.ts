@@ -82,9 +82,9 @@ export function getAllSongContextFeatures(featureView: FeatureView, first_frame:
   return upshape ? frameFeatures.reshape([1, ...frameFeatures.ref.shape]) : frameFeatures;
 }
 
-type OnsetModelFn = (x: np.Array, difficulty: np.Array) => np.Array;
+export type OnsetModelFn = (x: np.Array, difficulty: np.Array) => Promise<np.Array>;
 
-export function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: number, threshold: number) {
+export async function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: number, threshold: number): Promise<number[]> {
 
   const features = prepareFeatures(data);
 
@@ -93,7 +93,7 @@ export function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: n
   const difficultyTile = nn.oneHot(np.array([difficulty-1], {dtype: DType.Int32}), 25);
   const difficulties = np.tile(difficultyTile, [frameFeatures.ref.shape[0], 1])
 
-  const logScores = model(frameFeatures, difficulties);
+  const logScores = await model(frameFeatures, difficulties);
 
   const flatLogScores = logScores.flatten()
 

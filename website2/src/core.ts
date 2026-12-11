@@ -1,6 +1,8 @@
 
-import { type UpdateStatus } from './audio_util';
+import ort from 'onnxruntime-web';
 import * as model from './model';
+import { DType, numpy as np } from '@jax-js/jax';
+import type { UpdateStatus } from './audio_util';
 
 const VALID_DIFFICULTIES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23'];
 
@@ -54,6 +56,8 @@ interface SubmitIO {
   prepareFFmpeg: () => Promise<void>,
   runFFmpeg: (input: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>>
   loadFeatures: (bytes: Uint8Array<ArrayBuffer>, onUpdate: (status: UpdateStatus) => void) => Promise<Float32Array[][]>
+  fetchModel: () => Promise<model.OnsetModelFn>,
+  fetchThresholds: () => Promise<Map<string, number>>,
 }
 
 export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitResult> {
@@ -62,6 +66,12 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   if (result.status == 'error') {
     return { errorStatus: result.message };
   }
+
+  io.setStatus('Fetching model...')
+
+  const program = await io.fetchModel();
+
+  const thresholds = await io.fetchThresholds();
 
   io.setGenerating(true);
 
@@ -86,13 +96,45 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
 
   const tensor = model.featuresToTensor(features);
 
-  console.log('Feature sum:', model.continousCheckSum(tensor));
+  console.log('Feature shape:', tensor.ref.shape);
+  console.log('Feature sum:', np.sum(tensor.ref).item());
+  console.log('Feature[0] sum:', np.sum(tensor.ref.slice(0)).item());
 
-  io.setStatus('ok!');
+  io.setStatus('Running onset model...');
+
+  console.log('Input shape', tensor.ref.shape);
+  console.log('Difficulty:', input.difficulty);
+
+  const output = await model.runOnsetModel(tensor,
+    program,
+    Number.parseInt(input.difficulty),
+    thresholds.get(input.difficulty) ?? 0.225)
+
+  io.setStatus(`LETS GOUUUUU!!! Generated ${output.length} steps`);
 
   io.setGenerating(false);
 
   return {};
 }
 
+export function ortOnsetModelFn(program: ort.InferenceSession): model.OnsetModelFn {
+  return async (x, difficulty) => {
+    const xShape = x.ref.shape;
+    const difficultyShape = difficulty.ref.shape;
+    
+    const xData: Float32Array = await x.astype(DType.Float32).data();
+    const difficultyData: Float32Array = await difficulty.astype(DType.Float32).data();
 
+    console.assert(xData instanceof Float32Array)
+    console.assert(difficultyData instanceof Float32Array)
+
+    const ortX = new ort.Tensor('float32', xData, xShape);
+    const ortDifficulty = new ort.Tensor('float32', difficultyData, difficultyShape);
+
+    const output = await program.run({ x: ortX, difficulty: ortDifficulty })
+
+    const logScoresOrt = output.log_scores
+
+    return np.array(logScoresOrt.data, {shape: [...logScoresOrt.dims]});
+  };
+}

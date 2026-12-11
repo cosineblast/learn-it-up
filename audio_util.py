@@ -81,7 +81,9 @@ class AudioFeatureLoader:
         if self.log_scale:
             feat_channels = np.log(feat_channels + 1e-16)
 
-        print('feature sum', _utility_checksum(feat_channels))
+        print('feature shape', feat_channels.shape)
+        print('feature sum', np.sum(feat_channels))
+        print('feature[0] sum', np.sum(feat_channels[0]))
 
         return feat_channels.astype(np.float32)
 

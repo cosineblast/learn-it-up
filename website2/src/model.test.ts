@@ -95,21 +95,21 @@ test('getAllSongContextFeatures returns properly sized arrays', () => {
 });
 
 
-test('running onset model works with dummy function', () => {
+test('running onset model works with dummy function', async () => {
   const n = 50;
   
   const data = np.ones([n, 80, 3]);
 
   const key = nprandom.key(1234);
   
-  const fn = (x: np.Array, difficulty: np.Array) => {
+  const fn = async (x: np.Array, difficulty: np.Array) => {
     expect(x.shape).toEqual([1, n, 15, 80, 3]);
     expect(difficulty.shape).toEqual([1, 25]);
     
     return nprandom.normal(key, [n]);
   }
 
-  model.runOnsetModel(data, fn, 16, 0.5);
+  await model.runOnsetModel(data, fn, 16, 0.5);
 });
 
 function distance(a: np.Array, b: np.Array): number {
