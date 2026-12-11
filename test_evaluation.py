@@ -204,6 +204,11 @@ class TestEvaluationWorks(unittest.TestCase):
             self.assertGreater(metrics.raw_auc_score, 0.0)
             self.assertGreater(metrics.accuracy, 0.0)
 
+    def test_all_context_returns_properly_sized_array(self):
+        n = self.audio.shape[0]
+        thing = loading.get_all_song_context_features(self.audio_view, 0, n-1, True)
+
+        self.assertEqual(thing.shape, (1, n, 15, 80, 3))
 
 class TestAlignedEvaluation(unittest.TestCase):
 
@@ -306,6 +311,7 @@ class TestAlignedEvaluation(unittest.TestCase):
         self.assertGreater(metrics.raw_auc_score, 0.0)
         self.assertGreater(metrics.accuracy, 0.0)
 
+        
 
 def under_numpy(f):
     def np_f(*stuff):
