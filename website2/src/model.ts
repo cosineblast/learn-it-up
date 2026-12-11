@@ -47,7 +47,7 @@ export function featuresToTensor(features: Float32Array[][]): np.Array {
 }
 
 // array, offset, size
-export type FeatureView = [np.Array, number, number];
+export type FeatureView = {features: np.Array, offset: number, len: number};
      
 // see original implemetation loading.prepare_features for details
 export function prepareFeatures(features: np.Array): FeatureView {
@@ -61,14 +61,15 @@ export function prepareFeatures(features: np.Array): FeatureView {
 
   const padded = np.concatenate([padding.ref, normalized, padding.ref]);
 
-  return [padded, CONTEXT_RADIUS, n];
+  return {features: padded, offset: CONTEXT_RADIUS, len: n};
 }
 
 // see original implemetation loading.get_all_song_context_features for details
+// last_frame is inclusive
 export function getAllSongContextFeatures(featureView: FeatureView, first_frame: number, last_frame: number, upshape: boolean = false): np.Array {
-  const [features, start, _length] = featureView;
+  const {features, offset, len: _len} = featureView;
   
-  const frameIndices = np.arange(first_frame, last_frame+1).add(start);
+  const frameIndices = np.arange(first_frame, last_frame+1).add(offset);
   const totalFrames = frameIndices.shape[0];
 
   const contextIndices =
@@ -76,20 +77,20 @@ export function getAllSongContextFeatures(featureView: FeatureView, first_frame:
     .transpose([1, 0])
     .add(frameIndices);
 
-  const frameFeatures = np.take(features, contextIndices);
+  const frameFeatures = np.take(features, contextIndices, 0).transpose([1, 0, 2, 3]);
 
-  return upshape ? frameFeatures.slice(null, []) : frameFeatures;
+  return upshape ? frameFeatures.reshape([1, ...frameFeatures.ref.shape]) : frameFeatures;
 }
 
 type OnsetModelFn = (x: np.Array, difficulty: np.Array) => np.Array;
 
-export function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: number, thresholds: Map<number, number>) {
+export function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: number, threshold: number) {
 
   const features = prepareFeatures(data);
 
-  const frameFeatures = getAllSongContextFeatures(features, 0, features.length-1, true);
+  const frameFeatures = getAllSongContextFeatures(features, 0, features.len-1, true);
 
-  const difficultyTile = nn.oneHot(np.array([difficulty-1]), 25);
+  const difficultyTile = nn.oneHot(np.array([difficulty-1], {dtype: DType.Int32}), 25);
   const difficulties = np.tile(difficultyTile, [frameFeatures.ref.shape[0], 1])
 
   const logScores = model(frameFeatures, difficulties);
@@ -98,16 +99,14 @@ export function runOnsetModel(data: np.Array, model: OnsetModelFn, difficulty: n
 
   const scores = nn.sigmoid(flatLogScores);
 
-  const threshold = thresholds.get(difficulty) ?? 0.225;
-
   const window = hamming(5);
 
-  const onsets = np.convolve(scores, window, 'same');
+  const onsets = np.convolve(scores.ref, window, 'same');
 
   const maxima = argrelextrema(onsets, np.greaterEqual);
 
   return maxima
-    .filter(onset => scores.slice(onset).item() > threshold)
+    .filter(onset => scores.ref.slice(onset).item() > threshold)
     .map(onset => onset / FRAMES_PER_SECOND);
 }
 

@@ -1,7 +1,7 @@
 
 import { expect, test } from 'vitest';
 import * as model from './model';
-import {numpy as np} from '@jax-js/jax';
+import {numpy as np, random as nprandom} from '@jax-js/jax';
 
 test('featuresToTensor works with basic example', () => {
   const input = [
@@ -25,9 +25,9 @@ test('featuresToTensor works with basic example', () => {
 test('prepareFeatures returns properly sized arrays', () => {
   const input = np.zeros([10, 80, 3]);
 
-  const [tensor, _offset, _size] = model.prepareFeatures(input);
+  const {features, offset, len} = model.prepareFeatures(input);
 
-  expect(tensor.shape).toEqual([model.CONTEXT_RADIUS * 2 + input.shape[0], input.shape[1], input.shape[2]]);
+  expect(features.shape).toEqual([model.CONTEXT_RADIUS * 2 + input.shape[0], input.shape[1], input.shape[2]]);
 });
 
 test('continuousHash return expected values', () => {
@@ -80,8 +80,36 @@ test('argrelextrema works', () => {
   const expected = [3, 6];
 
   expect(model.argrelextrema(x, np.greater)).toEqual(expected);
- 
+});
+
+test('getAllSongContextFeatures returns properly sized arrays', () => {
+  const n = 30;
   
+  const input = np.zeros([n, 80, 3]);
+
+  const prepared = model.prepareFeatures(input);
+
+  const tensor = model.getAllSongContextFeatures(prepared, 0, n-1, true);
+
+  expect(tensor.shape).toEqual([1, n, 15, 80, 3]);
+});
+
+
+test('running onset model works with dummy function', () => {
+  const n = 50;
+  
+  const data = np.ones([n, 80, 3]);
+
+  const key = nprandom.key(1234);
+  
+  const fn = (x: np.Array, difficulty: np.Array) => {
+    expect(x.shape).toEqual([1, n, 15, 80, 3]);
+    expect(difficulty.shape).toEqual([1, 25]);
+    
+    return nprandom.normal(key, [n]);
+  }
+
+  model.runOnsetModel(data, fn, 16, 0.5);
 });
 
 function distance(a: np.Array, b: np.Array): number {
