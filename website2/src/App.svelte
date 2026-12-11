@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AudioFeatureLoader, FFmpegWrapper }  from './audio_util';
+  import { AudioFeatureLoader, FFmpegWrapper }  from './audio';
   import ort from 'onnxruntime-web';
   import * as core from './core';
   

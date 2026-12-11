@@ -4,6 +4,8 @@ import {toBlobURL} from '@ffmpeg/util';
 import EssentiaWorker from './essentia_worker?worker';
 import type { OutputMessage } from './essentia_worker';
 
+import {numpy as np} from '@jax-js/jax';
+
 export class FFmpegWrapper {
 
   constructor(
@@ -71,11 +73,17 @@ export class AudioFeatureLoader {
     console.log('Duration', audioBuffer.duration)
     console.log('Length', audioBuffer.length)
     console.log('Channel Count', audioBuffer.numberOfChannels)
+    console.log('Sample count:', audioBuffer.length);
 
     // TODO: limit duration to 180s
     console.assert(audioBuffer.numberOfChannels == 2);
     console.assert(audioBuffer.duration <= 180);
     console.assert(audioBuffer.sampleRate == 44100);
+
+    const leftSum = np.array(audioBuffer.getChannelData(0)).sum().item();
+    const rightSum = np.array(audioBuffer.getChannelData(1)).sum().item();
+    
+    console.log('Mono audio sum:', (leftSum + rightSum) / 2);
 
     this.worker.postMessage({ left: audioBuffer.getChannelData(0), right: audioBuffer.getChannelData(1) });
 
