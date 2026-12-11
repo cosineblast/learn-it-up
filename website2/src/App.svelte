@@ -9,14 +9,17 @@
   let seedState = $state('42');
   let difficultyState = $state('16');
 
-  let generatingState = $state(false);
+  let generatingState: 'idle' | 'generating' | {type: 'done', url: string, filename: string } = $state('idle');
 
   let statusState = $state('');
 
   const ffmpeg = new FFmpegWrapper();
 
+  const featureLoader = new AudioFeatureLoader();
+
   async function onSubmit() {
-    const featureLoader = new AudioFeatureLoader();
+
+    generatingState = 'generating';
 
     const result = await core.submit({
       fetchOnsetModel: async () => {
@@ -34,9 +37,7 @@
         // TODO: zod
         console.log({thresholds});
         return thresholds as Map<string, number>;
-      }
-        ,
-      setGenerating: (value) => generatingState = value,
+      },
       setStatus: (value) => statusState = value,
       prepareFFmpeg: () => ffmpeg.load(),
       runFFmpeg: async (bytes) => bytes,//ffmpeg.convertAudioInput(bytes),
@@ -48,8 +49,17 @@
       difficulty: difficultyState
     })
 
-    if (result.errorStatus) {
+
+    if (result.type == 'error') {
       errorStatusState = result.errorStatus;
+      generatingState = 'idle';
+    } else {
+      const stepfile = result.stepfile;
+
+      const blob = new Blob([stepfile], {type: 'plain/text'});
+      const url = URL.createObjectURL(blob);
+
+      generatingState = {type: 'done', url, filename: result.filename };
     }
   }
 
@@ -57,7 +67,7 @@
 
 
 <h1> Learn it Up - PumpGen </h1>
-This is the early access UI page for the Learn it Up chart generation project. Some important things to consider:
+This is the browser build of the Learn it Up chart generation project. Some important things to consider:
 
 <ul>
   <li>This is a very early prototype.</li>
@@ -65,15 +75,11 @@ This is the early access UI page for the Learn it Up chart generation project. S
   <li>Difficulty generation is only approximate.</li>
   <li>Yes, it is THAT slow.</li>
   <li>Yes, it is THAT bad (in this prototype).</li>
-  <li>If you get timeouts, try shorter songs.</li>
-  <li>Current model version name: Early Despair </li>
-
-  <!--
-  <li>Step placement is per-frame, not per-beat</li>
-  <li>Step placement is per-frame, not per-beat</li> -->
+  <li>If you browser crashes, try shorter songs.</li>
+  <li>Current model name: slopump V0.0 </li>
 </ul>
 
-<form onsubmit={async (event) => {event.preventDefault(); await onSubmit();}}>
+<div class="form" onsubmit={async (event) => {event.preventDefault(); await onSubmit();}}>
   <h2> Generate Chart </h2>
 
   {#if errorStatusState != null}
@@ -118,11 +124,10 @@ This is the early access UI page for the Learn it Up chart generation project. S
     </select>
   </div>
 
-  <div>
-    <label for="seed">Seed:</label>
-    <input type="number" id="seed" name="seed" min="1" max="9999" bind:value={seedState} />
-  </div>
+  <button disabled={generatingState == 'generating'} onclick={() => onSubmit()}>Generate</button>
 
-  <button disabled={generatingState}>Generate</button>
+  {#if generatingState != 'idle' && generatingState != 'generating'}
+    <a href={generatingState.url} download={generatingState.filename}>Download</a>
+  {/if}
 
-</form>
+</div>

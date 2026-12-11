@@ -46,12 +46,16 @@ export function validate({ files, seed, difficulty }: RawInput): Result<Input, s
   });
 }
 
-interface SubmitResult {
-  errorStatus?: string | undefined,
+export type SubmitResult = {
+  type: 'error',
+  errorStatus: string,
+} | {
+  type: 'ok',
+  stepfile: string,
+  filename: string
 }
 
 interface SubmitIO {
-  setGenerating: (generating: boolean) => void,
   setStatus: (status: string) => void
   prepareFFmpeg: () => Promise<void>,
   runFFmpeg: (input: Uint8Array<ArrayBuffer>) => Promise<Uint8Array<ArrayBuffer>>
@@ -65,7 +69,7 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   let result = validate(rawInput);
 
   if (result.status == 'error') {
-    return { errorStatus: result.message };
+    return { type: 'error', errorStatus: result.message };
   }
 
   io.setStatus('Fetching model...')
@@ -73,8 +77,6 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   const program = await io.fetchOnsetModel();
   const thresholds = await io.fetchThresholds();
   const selectionProgram = await io.fetchSelectionModel();
-
-  io.setGenerating(true);
 
   const input = result.value;
   const file = input.file;
@@ -121,9 +123,9 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
 
   console.log({sequence});
 
-  io.setGenerating(false);
+  const stepfile = buildStepfile(placements, sequence, input.file.name, `S${input.difficulty}`)
 
-  return {};
+  return { type: 'ok', stepfile, filename: input.file.name + '.ssc' };
 }
 
 export function ortOnsetModelFn(program: ort.InferenceSession): model.OnsetModelFn {
@@ -167,3 +169,118 @@ async function npToOrtTensor(x: np.Array): Promise<ort.Tensor> {
 function ortToNp(x: ort.Tensor): np.Array {
   return np.array(x.data, {shape: [...x.dims]});
 }
+
+    
+const SECONDS_PER_MEASURE = 2.0;
+const MEASURE_SUBDIVISION = 192;
+
+function buildStepfile(placements: number[], steps: string[], audioName: string, description: string): string {
+  const stepfile: [string, string][] = []
+
+  const add = (key: string, value: string) => {
+    stepfile.push([key, value]);
+  };
+
+  const musicEntry = audioName;
+
+  add('VERSION', '0.83')
+  add('TITLE', 'unknown')
+  add('SUBTITLE', '')
+  add('ARTIST', 'PumpItUpConvolutionVWeb0')
+  add('TITLETRANSLIT', '')
+  add('SUBTITLETRANSLIT', '')
+  add('ARTISTTRANSLIT', '')
+  add('GENRE', '')
+  add('CREDIT', '')
+  add('MUSIC', musicEntry)
+  add('BANNER', '')
+  add('BACKGROUND', '')
+  add('CDTITLE', '')
+  add('SAMPLESTART', '0.000000')
+  add('SAMPLELENGTH', '0.000000')
+  add('SELECTABLE', 'YES')
+  add('OFFSET', (-placements[0]).toString())
+  add('BPMS', '0.000000=120.0000')
+  add('STOPS', '')
+  add('BGCHANGES', '')
+  add('FGCHANGES', '')
+  add('NOTEDATA', '')
+
+  add('STEPSTYPE', 'pump-single');
+  add('DESCRIPTION', description);
+  add('DIFFICULTY', 'Edit');
+  add('METER', '15');
+  add('RADARVALUES', '0,0,0,0,0');
+
+  const notesPerMeasure = new Map<number, [number, string][]>();
+
+  for (let i = 0; i < placements.length; i++) {
+    const placement = placements[i];
+    const step = steps[i];
+
+    const measure = Math.trunc(placement / SECONDS_PER_MEASURE);
+
+    if (!notesPerMeasure.has(measure)) {
+      notesPerMeasure.set(measure, []);
+    }
+
+    notesPerMeasure.get(measure)?.push([placement, step]);
+  }
+
+  const measureBlocks = [];
+
+  const measureCount = [...notesPerMeasure.keys()].reduce((a, b) => a > b ? a : b);
+
+  for (let measure = 0; measure < measureCount; measure++) {
+    const notes = notesPerMeasure.get(measure) ?? [];
+    const measureBlock = absoluteStepsToMeasureBlock(notes, measure);
+    measureBlocks.push(measureBlock);
+  }
+
+  add('NOTES',
+    '\n' +
+
+    (measureBlocks.map(block => block.join('\n'))).join('\n,\n')
+
+    + '\n'
+  )
+
+  return stepfile.map(x => writeMSDEntry(x)).join('\n');
+}
+
+function writeMSDEntry(entry: string[]): string {
+  return `#${entry.join(':')};`;
+}
+
+
+function absoluteStepsToMeasureBlock(steps: [number, string][], measureNumber: number): string[] {
+  const stepsPerSubdivision = new Map<number, string>();
+
+  for (const [absoluteTime, step] of steps) {
+    const measureTime = absoluteTime / SECONDS_PER_MEASURE;
+
+    const measureOffset = measureTime - measureNumber;
+
+    console.assert(0 <= measureOffset);
+    console.assert(measureOffset < 1);
+
+    const subdivision = Math.round(measureOffset * MEASURE_SUBDIVISION);
+
+    if (stepsPerSubdivision.has(subdivision)) {
+        console.warn('WARNING! Multiple steps in same subdivision', subdivision)
+    }
+
+    stepsPerSubdivision.set(subdivision, step);
+  }
+
+  const result = [];
+  for (let i = 0; i < MEASURE_SUBDIVISION; i++) {
+    const step = stepsPerSubdivision.get(i) ?? '00000';
+
+    result.push(step);
+  }
+
+  return result;
+}
+
+
