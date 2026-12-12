@@ -19,6 +19,15 @@
 
   async function onSubmit() {
 
+    try {
+      await submit();
+    } catch (error) {
+      console.error(error);
+      errorStatusState = "Generator crashed, chart generation failed :(";
+    }
+  }
+
+  async function submit() {
     generatingState = 'generating';
 
     const result = await core.submit({
