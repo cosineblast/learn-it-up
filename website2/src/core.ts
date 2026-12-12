@@ -52,7 +52,9 @@ export type SubmitResult = {
 } | {
   type: 'ok',
   stepfile: string,
-  filename: string
+  filename: string,
+  newAudio: Uint8Array<ArrayBuffer>,
+  newAudioFilename: string
 }
 
 interface SubmitIO {
@@ -89,11 +91,13 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
   io.setStatus('ffmpeg loaded!');
 
   io.setStatus('Running ffmpeg...');
-  const data = await io.runFFmpeg(fileBytes);
+  const processedSong = await io.runFFmpeg(fileBytes);
 
   io.setStatus('Loading features...');
 
-  const features = await io.loadFeatures(data, info => {
+  // we need to copy this because loadFeatures empties the array.
+  // TODO: learn how to use OfflineAudioContext without yeeting source array
+  const features = await io.loadFeatures(new Uint8Array(processedSong), info => {
     io.setStatus(`[${info.channel + 1}/3] (${info.current + 1}/${info.total})`);
   });
 
@@ -123,9 +127,26 @@ export async function submit(io: SubmitIO, rawInput: RawInput): Promise<SubmitRe
 
   console.log({sequence});
 
-  const stepfile = buildStepfile(placements, sequence, input.file.name, `S${input.difficulty}`)
+  const base = fileBasename(input.file.name);
 
-  return { type: 'ok', stepfile, filename: input.file.name + '.ssc' };
+  const newAudioName = `${base}.mp3`;
+  const stepfileName = `${base}.ssc`;
+
+  const stepfile = buildStepfile(placements, sequence, newAudioName, `S${input.difficulty}`);
+
+  return {
+    type: 'ok',
+    stepfile,
+    filename: stepfileName,
+    newAudio: processedSong,
+    newAudioFilename: newAudioName
+  };
+}
+
+function fileBasename(name: string): string {
+  const parts = name.split('.');
+  parts.pop();
+  return parts.join('.');
 }
 
 export function ortOnsetModelFn(program: ort.InferenceSession): model.OnsetModelFn {

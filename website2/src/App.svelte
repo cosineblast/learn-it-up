@@ -11,7 +11,15 @@
   let seedState = $state('42');
   let difficultyState = $state('16');
 
-  let generatingState: 'idle' | 'generating' | {type: 'done', url: string, filename: string } = $state('idle');
+  let generatingState:
+    'idle' | 'generating' |
+    {
+      type: 'done',
+      stepfileURL: string,
+      stepfileFilename: string,
+      audioURL: string,
+      audioFilename: string
+    } = $state('idle');
 
   let statusState = $state('');
 
@@ -65,12 +73,18 @@
       errorStatusState = result.errorStatus;
       generatingState = 'idle';
     } else {
-      const stepfile = result.stepfile;
+      const stepfileURL = URL.createObjectURL(new Blob([result.stepfile], {type: 'plain/text'}));
+      const audioURL = URL.createObjectURL(new Blob([result.newAudio], {type: 'audio/mpeg'}))
 
-      const blob = new Blob([stepfile], {type: 'plain/text'});
-      const url = URL.createObjectURL(blob);
+      console.log(result.newAudio.length);
 
-      generatingState = {type: 'done', url, filename: result.filename };
+      generatingState = {
+        type: 'done',
+        stepfileURL,
+        stepfileFilename: result.filename,
+        audioURL,
+        audioFilename: result.newAudioFilename
+      };
     }
   }
 
@@ -104,7 +118,7 @@ This is the browser build of the Learn it Up chart generation project. Some impo
   <label for="file">Music file:</label>
   <input type="file" id="file" name="file" accept=".mp3,.m4a,.ogg" bind:files={filesState} />
 
-  <div> <small> Max size: 16MB, Max duration: 3 minutes </small> </div>
+  <div> <small> Max size: be reasonable. Max duration: 3 minutes </small> </div>
 
   <div>
     <label for="difficulty">Chart difficulty</label>
@@ -138,7 +152,12 @@ This is the browser build of the Learn it Up chart generation project. Some impo
   <button disabled={generatingState == 'generating'} onclick={() => onSubmit()}>Generate</button>
 
   {#if generatingState != 'idle' && generatingState != 'generating'}
-    <a href={generatingState.url} download={generatingState.filename}>Download</a>
+    <div>
+      <a href={generatingState.stepfileURL} download={generatingState.stepfileFilename}>Download .ssc</a>
+    </div>
+    <div>
+      <a href={generatingState.audioURL} download={generatingState.audioFilename}>Download processed .mp3</a>
+    </div>
   {/if}
 
 </div>
