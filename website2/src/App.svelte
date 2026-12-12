@@ -86,7 +86,7 @@ This is the browser build of the Learn it Up chart generation project. Some impo
   <li>Difficulty generation is only approximate.</li>
   <li>Yes, it is THAT slow.</li>
   <li>Yes, it is THAT bad (in this prototype).</li>
-  <li>If you browser crashes, try shorter songs.</li>
+  <li>If your browser crashes, try shorter songs :P</li>
   <li>Current model name: slopump V0.0 </li>
 </ul>
 
