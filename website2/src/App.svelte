@@ -102,7 +102,7 @@ This is the browser build of the Learn it Up chart generation project. Some impo
   {/if}
 
   <label for="file">Music file:</label>
-  <input type="file" id="file" name="file" accept=".mp3" bind:files={filesState} />
+  <input type="file" id="file" name="file" accept=".mp3,.m4a,.ogg" bind:files={filesState} />
 
   <div> <small> Max size: 16MB, Max duration: 3 minutes </small> </div>
 
