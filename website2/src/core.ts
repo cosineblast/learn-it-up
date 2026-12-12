@@ -184,11 +184,17 @@ async function npToOrtTensor(x: np.Array): Promise<ort.Tensor> {
 
     console.assert(data instanceof Float32Array)
 
-    return new ort.Tensor('float32', data, shape);
+    const result = new ort.Tensor('float32', data, shape)
+
+    x.dispose();
+
+    return result;
 }
 
 function ortToNp(x: ort.Tensor): np.Array {
-  return np.array(x.data, {shape: [...x.dims]});
+  const result = np.array(x.data, {shape: [...x.dims]});
+  x.dispose();
+  return result;
 }
 
     
