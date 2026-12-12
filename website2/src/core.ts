@@ -305,3 +305,16 @@ function absoluteStepsToMeasureBlock(steps: [number, string][], measureNumber: n
 }
 
 
+export class Cache<T> {
+  value: T | null = null
+
+  async getOrRun(fn: () => Promise<T>): Promise<T> {
+    if (this.value != null) {
+      return this.value;
+    } else {
+      const result = await fn();
+      this.value = result;
+      return result;
+    }
+  }
+}

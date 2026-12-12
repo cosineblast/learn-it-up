@@ -37,25 +37,28 @@
     }
   }
 
+  let onsetModel = new core.Cache<ort.InferenceSession>();
+  let selectionModel = new core.Cache<ort.InferenceSession>();
+  let thresholdsCache = new core.Cache<Map<string, number>>();
+
   async function submit() {
     generatingState = 'generating';
 
     const result = await core.submit({
       fetchOnsetModel: async () => {
-        const session = await ort.InferenceSession.create('/website_onset_model.onnx');
-
+        const session = await onsetModel.getOrRun(() => ort.InferenceSession.create('/website_onset_model.onnx'));
         return core.ortOnsetModelFn(session)
       },
       fetchSelectionModel: async () => {
-        const session = await ort.InferenceSession.create('/website_selection_model.onnx');
-
+        const session = await selectionModel.getOrRun(() => ort.InferenceSession.create('/website_selection_model.onnx'));
         return core.ortSelectionModelFn(session);
       },
       fetchThresholds: async () =>  {
-        const thresholds = await fetch('/thresholds.json').then(it => it.json()).then(it => new Map(Object.entries(it)));
+        const thresholds = await thresholdsCache.getOrRun(() => fetch('/thresholds.json').then(it => it.json()).then(it => new Map(Object.entries(it))));
         // TODO: zod
+
         console.log({thresholds});
-        return thresholds as Map<string, number>;
+        return thresholds;
       },
       setStatus: (value) => statusState = value,
       prepareFFmpeg: () => ffmpeg.load(),
