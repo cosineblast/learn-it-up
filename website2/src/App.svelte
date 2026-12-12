@@ -40,7 +40,7 @@
       },
       setStatus: (value) => statusState = value,
       prepareFFmpeg: () => ffmpeg.load(),
-      runFFmpeg: async (bytes) => bytes,//ffmpeg.convertAudioInput(bytes),
+      runFFmpeg: async (bytes) => ffmpeg.convertAudioInput(bytes),
       loadFeatures: (bytes, onUpdate) => featureLoader.run(bytes, onUpdate)
     },
     {
