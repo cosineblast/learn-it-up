@@ -2,6 +2,8 @@
   import { AudioFeatureLoader, FFmpegWrapper }  from './audio';
   import ort from 'onnxruntime-web';
   import * as core from './core';
+
+  ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@dev/dist/';
   
   let errorStatusState: string | null = $state(null)
 
